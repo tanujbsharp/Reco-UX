@@ -308,6 +308,7 @@ class RecommendationScorer:
             answer_texts=[answer.answer_value for answer in self.answers if answer.answer_value],
             voice_tags=self.voice_tags,
             weights=weights,
+            preference_profile=getattr(self, 'preference_profile', {}) or {},
         )
         products = self._apply_requirement_profile(products)
 
@@ -1182,7 +1183,17 @@ class RecommendationScorer:
                 features,
                 getattr(self, 'preference_profile', {}) or {},
             )
+            max_possible = sum(
+                float(detail.get('weight', 0.0) or 0.0)
+                for detail in feature_scores.values()
+            )
+            # Use the unrounded score ratio, not the integer percentage: at
+            # int-percent granularity two products whose weighted scores differ
+            # by a real margin collapse to an identical raw_fit, silently
+            # discarding the spec advantage this channel exists to measure.
             raw_fit = max(0.0, min(1.0, float(product.get('match_percentage', 0) or 0) / 100.0))
+            if max_possible > 0:
+                raw_fit = max(0.0, min(1.0, float(product.get('base_score', 0.0) or 0.0) / max_possible))
             if getattr(self, 'preference_profile', None):
                 final_fit = max(0.0, min(1.0, raw_fit * 0.25 + intent_fit * 0.30 + profile_fit * 0.45))
             else:
@@ -1238,10 +1249,6 @@ class RecommendationScorer:
                 'form_factor': form,
                 'form_factor_adjustment': round(form_adjust, 3),
             }
-            max_possible = sum(
-                float(detail.get('weight', 0.0) or 0.0)
-                for detail in feature_scores.values()
-            )
             product['final_score'] = round(final_fit * max_possible, 4)
             product['match_percentage'] = int(round(final_fit * 100))
             breakdown['intent_profile'] = intent_profile

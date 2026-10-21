@@ -42,6 +42,12 @@ EXPLANATION_SYSTEM_PROMPT = (
     "or scoring math in any customer-facing field. Convert those signals into "
     "plain natural language instead. Never mention price, cost, affordability, "
     "or value-for-money in any field — pricing is handled elsewhere in the store.\n\n"
+    "FACTUAL GROUNDING — CRITICAL: every hardware claim (GPU, processor, RAM, "
+    "storage, display, battery, weight) MUST come verbatim from the ACTUAL "
+    "SPECIFICATIONS block in the user message. NEVER state a component the "
+    "product does not have, and never guess a model number from the product "
+    "name or from general knowledge. If a spec is not listed, do not mention "
+    "it at all.\n\n"
     "You MUST respond with ONLY valid JSON matching this schema:\n"
     "{\n"
     '  "whyRecommended": "string — ONE short sentence, max 15 words, naming the customer\'s need it solves",\n'
@@ -140,6 +146,25 @@ def generate_explanations_batch(session, product_results, answers=None):
     return explanations
 
 
+def _load_product_specs(product_id):
+    """Return [(label, value)] of the product's real catalog specs."""
+    if not product_id:
+        return []
+    try:
+        from apps.packets.models import FeatureValue
+        return [
+            (fv.feature.feature_name, str(fv.value or '').strip())
+            for fv in FeatureValue.objects
+            .filter(product_id=product_id)
+            .select_related('feature')
+            .order_by('feature__feature_name')
+            if str(fv.value or '').strip()
+        ]
+    except Exception as exc:
+        logger.warning('Could not load specs for explanation grounding: %s', exc)
+        return []
+
+
 def _build_explanation_prompt(product_result, answers):
     """Build the user prompt for Bedrock explanation call."""
     parts = []
@@ -151,6 +176,15 @@ def _build_explanation_prompt(product_result, answers):
     parts.append(f"Product ID: {product_result.get('product_id')}")
     parts.append(f"Match: {product_result.get('match_percentage', 0)}%")
     parts.append(f"Score: {product_result.get('final_score', 0):.2f}")
+
+    # Actual catalog specs. Without these the model only sees a model name and
+    # abstract scores, and invents plausible-but-wrong hardware (e.g. claiming
+    # an RTX 4090 on a machine that ships an RTX 5070).
+    specs = _load_product_specs(product_result.get('product_id'))
+    if specs:
+        parts.append("\nACTUAL SPECIFICATIONS (authoritative — use these exact values):")
+        for label, value in specs:
+            parts.append(f"  {label}: {value}")
 
     # Scoring breakdown
     breakdown = product_result.get('scoring_breakdown', {})

@@ -145,12 +145,33 @@ def _has_explicit_mobility_context(context: str, voice_tags=None) -> bool:
     ])
 
 
+def _strip_tag_metadata(text: str) -> str:
+    """Remove the machine-written 'Tags: <category>: <value>' segment from a
+    stored answer. The tag values are supplied separately via voice_tags, so
+    this only drops duplicated metadata whose CATEGORY names would otherwise
+    be phrase-matched as customer intent (e.g. `budget: premium`).
+    """
+    kept = []
+    for segment in str(text or "").split("|"):
+        if segment.strip().lower().startswith("tags:"):
+            continue
+        kept.append(segment)
+    return " ".join(kept)
+
+
 def _tag_text(voice_tags) -> str:
+    """Tag VALUES only — used for phrase matching.
+
+    Category names are a fixed taxonomy ("usage", "budget", "portability"),
+    not words the customer said. Including them made a `budget: premium` tag
+    (i.e. the premium price tier) read as "this shopper wants a budget
+    machine", which skipped the value-priority caps and penalised flagship
+    products. Same trap for `portability`/`performance` category labels.
+    """
     parts = []
     for tag in voice_tags or []:
         if isinstance(tag, dict):
             parts.append(str(tag.get("text") or tag.get("tag") or ""))
-            parts.append(str(tag.get("category") or ""))
         else:
             parts.append(str(tag))
     return " ".join(parts)
@@ -171,7 +192,7 @@ def _answer_context(session, answers, voice_tags) -> str:
         for answer in answers:
             source = "discovery" if getattr(answer, "from_voice", False) else "question"
             question = str(getattr(answer, "question_text", "") or "").strip()
-            value = str(getattr(answer, "answer_value", "") or "").strip()
+            value = _strip_tag_metadata(str(getattr(answer, "answer_value", "") or "")).strip()
             if not question and not value:
                 continue
             lines.append(f"- [{source}] {question}: {value}")

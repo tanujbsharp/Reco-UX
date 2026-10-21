@@ -27,8 +27,28 @@ def _voice_tag_text(voice_tags) -> str:
     return " ".join(collected)
 
 
+def _strip_tag_metadata(text: str) -> str:
+    """Drop the machine-written 'Tags: <category>: <value>, ...' segment.
+
+    The discovery brief is stored as
+        "<what the customer said> | Tags: usage: gaming, budget: premium | ..."
+    Those CATEGORY names are metadata, not customer words — leaving them in
+    made phrase matching read a `budget: premium` tag (= expensive) as the
+    shopper asking for a budget machine, the exact opposite. The tag values
+    themselves still reach the matcher via `voice_tags`.
+    """
+    kept = []
+    for segment in str(text or "").split("|"):
+        if segment.strip().lower().startswith("tags:"):
+            continue
+        kept.append(segment)
+    return " ".join(kept)
+
+
 def _normalized_session_text(answer_texts, voice_tags) -> str:
-    answer_blob = _normalize(" ".join(str(text or "") for text in answer_texts or []))
+    answer_blob = _normalize(
+        " ".join(_strip_tag_metadata(text) for text in answer_texts or [])
+    )
     voice_blob = _normalize(_voice_tag_text(voice_tags))
     return _normalize(answer_blob, voice_blob)
 
@@ -72,9 +92,14 @@ def _has_competitive_gaming(text: str) -> bool:
 
 
 def _has_creative(text: str) -> bool:
+    # "video" alone used to match here, so "remote work and video calls" made a
+    # developer look like a video editor — and because `creative` is tested
+    # before `coding`, it hijacked the whole intent. Require wording that
+    # actually means content creation.
     return _has_any(text, [
-        "creative", "design", "designer", "photoshop", "illustrator", "video",
-        "editing", "render", "rendering", "cad", "3d", "blender", "unreal",
+        "creative", "design", "designer", "photoshop", "illustrator",
+        "video editing", "video production", "content creation",
+        "photo editing", "render", "rendering", "cad", "3d", "blender", "unreal",
     ])
 
 
@@ -100,7 +125,7 @@ def _has_heavy_coding(text: str) -> bool:
     ])
 
 
-def build_intent_profile(answer_texts, voice_tags, weights=None) -> dict:
+def build_intent_profile(answer_texts, voice_tags, weights=None, preference_profile=None) -> dict:
     text = _normalized_session_text(answer_texts, voice_tags)
     weights = weights or {}
 
@@ -219,7 +244,11 @@ def build_intent_profile(answer_texts, voice_tags, weights=None) -> dict:
         mobility = "medium"
         _bump(priorities, "weight", 0.04)
         _bump(priorities, "battery", 0.03)
-    elif _has_any(text, ["mostly at home", "mostly at a desk", "mostly stays on a desk", "desk"]):
+    elif _has_any(text, [
+        "mostly at home", "mostly at a desk", "mostly stays on a desk", "desk",
+        "dedicated gaming setup", "gaming setup", "stationary", "stays in one place",
+        "home setup", "rarely move",
+    ]):
         mobility = "desk"
         _bump(priorities, "display_size", 0.05)
         _bump(priorities, "connectivity", 0.03)
@@ -247,7 +276,18 @@ def build_intent_profile(answer_texts, voice_tags, weights=None) -> dict:
         _bump(priorities, "build_quality", 0.03)
 
     final_priority = "balanced"
-    if _has_any(text, ["best fit for today", "avoid paying for more than i need", "value", "budget", "affordable"]):
+    # Bare "value"/"budget" used to match here, which fired on phrases like
+    # "premium value" and on tag metadata. Require wording that actually means
+    # "spend less", and don't override a shopper the weights already say is
+    # not price-driven (price weight is capped for capability profiles).
+    price_weight = float(weights.get("price", 0.5) or 0.5)
+    wants_value = _has_any(text, [
+        "best fit for today", "avoid paying for more than i need",
+        "best value", "good value", "value for money", "value for the money",
+        "affordable", "keep it affordable", "tight budget", "budget is tight",
+        "on a budget", "cost effective", "cheaper", "inexpensive",
+    ])
+    if wants_value and price_weight >= 0.3:
         final_priority = "right_sized"
         _bump(priorities, "value_for_money", 0.12)
         _bump(priorities, "price", 0.08)
@@ -313,6 +353,25 @@ def build_intent_profile(answer_texts, voice_tags, weights=None) -> dict:
     }
     target_capability = min(target_capability, target_caps.get(intent, 0.82))
 
+    # Respect the structured preference profile. It already decides how much
+    # this shopper tolerates paying for more machine than they strictly need;
+    # without this the two systems contradict each other and the strongest
+    # laptop gets an "overkill" penalty for a customer who explicitly asked
+    # for the most powerful option.
+    profile = preference_profile or {}
+    try:
+        overkill_tolerance = float(profile.get("overkill_tolerance", 0.5) or 0.5)
+        performance_need = float(profile.get("performance_need_level", 0.5) or 0.5)
+    except (TypeError, ValueError):
+        overkill_tolerance, performance_need = 0.5, 0.5
+
+    if overkill_tolerance >= 0.6 or performance_need >= 0.75:
+        overkill_sensitivity *= max(0.0, 1.0 - overkill_tolerance)
+        target_capability = max(target_capability, 0.80 + 0.19 * overkill_tolerance)
+    elif overkill_tolerance <= 0.3 and performance_need <= 0.5:
+        # Mirror case: a value-focused shopper should feel overkill more.
+        overkill_sensitivity *= 1.0 + (0.3 - overkill_tolerance)
+
     return {
         "intent": intent,
         "mobility": mobility,
@@ -320,7 +379,7 @@ def build_intent_profile(answer_texts, voice_tags, weights=None) -> dict:
         "final_priority": final_priority,
         "priority_weights": _normalized_weights(priorities),
         "required_floors": required_floors,
-        "target_capability": round(target_capability, 3),
+        "target_capability": round(_clamp(target_capability, 0.46, 0.99), 3),
         "overkill_sensitivity": round(_clamp(overkill_sensitivity, 0.04, 0.85), 3),
     }
 

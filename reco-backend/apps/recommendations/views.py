@@ -71,6 +71,12 @@ RERANK_SYSTEM_PROMPT = (
     "10. If a product has stronger raw specs but materially worse profile_fit, right_sized_performance, simplicity, or media/readability fit, it should usually rank lower unless the answers explicitly call for that extra headroom.\n\n"
     "10a. When the customer explicitly asks for high-performance gaming, AAA/latest heavy games, lag-free play, high-end GPU, pro gaming display, or a title such as GTA 6, stronger relevant gaming hardware is fit-to-need, not overkill. "
     "In that case, prefer the better GPU, processor, cooling/display, and sustained performance unless the customer stated a clear portability, budget, or simplicity constraint.\n\n"
+    "10b. OVERRIDING RULE — read the preference profile's overkill_tolerance and performance_need_level FIRST. "
+    "When overkill_tolerance is 0.6 or higher, or performance_need_level is 0.75 or higher, rules 1, 2, 9 and 10 DO NOT APPLY: "
+    "this customer has told us they want the most capable machine, so extra power is exactly what they asked for. "
+    "Rank strictly by the strength of the hardware that serves their stated use (GPU, then processor, then memory/storage/display), "
+    "and never demote a laptop for being 'too powerful', premium, or expensive. "
+    "Only a clearly stated portability, budget or simplicity constraint may override this.\n\n"
     "11. Do not let marketing-style copy such as 'Best for' or 'Fit summary' outweigh the base scores and fit-to-need signals. "
     "Use those text fields only as supporting context.\n"
     "12. Be decisive: choose the best customer fit from the candidate pool, not merely the highest base score.\n\n"
@@ -434,6 +440,12 @@ def _rerank_recommendations_with_llm(session, scored_products, answers=None):
         ordered_ids = candidate_ids[:3]
         fit_percentages = {}
 
+    # Deterministic backstop, applied on BOTH paths: the LLM re-rank *and* the
+    # fallback ordering must never bury a machine that is stronger on every
+    # dimension for a capability-seeking shopper. Inside the `try` this was
+    # skipped whenever Bedrock failed, which silently restored the old ranking.
+    ordered_ids = _enforce_capability_dominance(ordered_ids, scored_products, session)
+
     ranked_map = {product['product_id']: dict(product) for product in scored_products}
     reranked = []
     for rank_index, product_id in enumerate(ordered_ids, start=1):
@@ -553,6 +565,63 @@ def _load_candidate_context(product_ids):
         logger.warning('Could not build candidate context for rerank: %s', exc)
 
     return context
+
+
+
+def _enforce_capability_dominance(ordered_ids, scored_products, session):
+    """Safety net over the LLM re-rank.
+
+    For a shopper the preference profile marks as capability-seeking (high
+    performance need / high overkill tolerance), a laptop that is stronger on
+    EVERY relevant dimension must not be ranked below a weaker one. The re-rank
+    prompt is probabilistic; this makes the guarantee deterministic.
+    """
+    try:
+        from apps.comparisons import benchmarks
+        by_id = {p.get('product_id'): p for p in scored_products}
+        profile = {}
+        for product in scored_products:
+            breakdown = product.get('scoring_breakdown') or {}
+            profile = breakdown.get('preference_profile') or {}
+            if profile:
+                break
+        try:
+            overkill = float(profile.get('overkill_tolerance', 0.5) or 0.5)
+            performance = float(profile.get('performance_need_level', 0.5) or 0.5)
+        except (TypeError, ValueError):
+            return ordered_ids
+        if overkill < 0.6 and performance < 0.75:
+            return ordered_ids
+
+        def strength(product_id):
+            product = by_id.get(product_id) or {}
+            features = (product.get('scoring_breakdown') or {}).get('feature_scores', {})
+            return tuple(
+                float((features.get(code) or {}).get('fit', 0.0) or 0.0)
+                for code in ('graphics', 'processor', 'ram', 'storage')
+            )
+
+        changed = True
+        guarded = list(ordered_ids)
+        passes = 0
+        while changed and passes < 6:
+            changed = False
+            passes += 1
+            for i in range(len(guarded) - 1):
+                a, b = strength(guarded[i]), strength(guarded[i + 1])
+                # swap only when the lower-ranked one dominates on every axis
+                if all(y >= x for x, y in zip(a, b)) and any(y > x for x, y in zip(a, b)):
+                    guarded[i], guarded[i + 1] = guarded[i + 1], guarded[i]
+                    changed = True
+        if guarded != list(ordered_ids):
+            logger.info(
+                'Capability-dominance guard reordered rerank for session %s: %s -> %s',
+                getattr(session, 'session_id', '?'), ordered_ids, guarded,
+            )
+        return guarded
+    except Exception:
+        logger.exception('Capability-dominance guard failed; keeping LLM order')
+        return ordered_ids
 
 
 def _build_rerank_prompt(session, answers, scored_products, candidate_context):
