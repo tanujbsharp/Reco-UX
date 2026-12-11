@@ -295,9 +295,24 @@ function Wait-Up([string]$Name, [string]$Label, [string]$Url, [int]$Seconds, $Pr
     throw ('The ' + $Label + ' did not start within ' + $Seconds + ' seconds. Its logs are in ' + $LogDir)
 }
 
-# Stops the backend, login app and Reco app, including copies left from an earlier run.
+# The django-q worker has no web page to check, so wait for its log to say the cluster is running.
+# Returns $false if it stopped or didn't get there in time.
+function Wait-Worker([int]$Seconds, $Process) {
+    $log = Join-Path $LogDir 'worker.errors.log'   # Python logs to stderr
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        if ($Process.HasExited) { return $false }
+        try {
+            if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Q Cluster .+ running' -Quiet)) { return $true }
+        } catch { }
+        Start-Sleep -Milliseconds 800
+    }
+    return $false
+}
+
+# Stops the backend, django-q worker, login app and Reco app, including copies left from an earlier run.
 function Stop-RecoApps([switch]$Strict) {
-    foreach ($name in @('backend', 'login', 'app')) {
+    foreach ($name in @('backend', 'worker', 'login', 'app')) {
         $pidFile = Join-Path $RunDir ($name + '.pid')
         if (-not (Test-Path -LiteralPath $pidFile)) { continue }
         $procId = 0
@@ -308,6 +323,15 @@ function Stop-RecoApps([switch]$Strict) {
         }
         Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
     }
+    # The worker has no port to find it by, so also stop one started some other way (by hand, say).
+    try {
+        foreach ($p in @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'python.exe'" -ErrorAction Stop)) {
+            $cmd = [string]$p.CommandLine
+            if ($cmd.IndexOf($VenvPython, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $cmd -match '\bqcluster\b') {
+                Stop-Tree ([int]$p.ProcessId)
+            }
+        }
+    } catch { }
     foreach ($port in @($Ports.Backend, $Ports.Login, $Ports.App)) {
         foreach ($p in @(Get-PortProcesses $port)) {
             if ($p.ProcessName -in @('python', 'node')) {

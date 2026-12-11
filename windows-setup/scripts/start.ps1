@@ -1,6 +1,6 @@
 <#
-  Starts Reco on this laptop: MySQL, the Django backend, the login app and the Reco app,
-  then opens the login page. Run it with Start-Reco.bat (or the "Start Reco" desktop shortcut).
+  Starts Reco on this laptop: MySQL, the Django backend, the django-q worker (background
+  tasks), the login app and the Reco app, then opens the login page. Run it with Start-Reco.bat (or the "Start Reco" desktop shortcut).
   Option: -NoBrowser   Don't open the browser.
 #>
 param([switch]$NoBrowser)
@@ -55,6 +55,10 @@ try {
     $backend = Start-Hidden 'backend' $VenvPython @('manage.py', 'runserver', $address, '--noreload') $BackendDir
     Write-Ok ('Starting on ' + $address)
 
+    Write-Step 'Background worker (django-q)'
+    $worker = Start-Hidden 'worker' $VenvPython @('manage.py', 'qcluster') $BackendDir
+    Write-Ok 'Starting'
+
     Write-Step 'Login app (Angular)'
     $login = Start-Hidden 'login' $NodeExe @('node_modules\@angular\cli\bin\ng.js', 'serve', '--port', $Ports.Login) $LoginDir
     Write-Ok ('Starting on port ' + $Ports.Login)
@@ -70,6 +74,13 @@ try {
     Write-Ok 'Reco app is up'
     Wait-Up 'login' 'login app' ('http://localhost:' + $Ports.Login + '/') 300 $login
     Write-Ok 'Login app is up'
+    # Reco works without the worker (only background tasks need it), so this warns instead of stopping.
+    if (Wait-Worker 60 $worker) {
+        Write-Ok 'Background worker is up'
+    } else {
+        Write-Warn ('The background worker did not start, so background tasks will not run. Its log: ' +
+                    (Join-Path $LogDir 'worker.errors.log'))
+    }
 
     if (-not $NoBrowser) { Start-Process $LoginUrl }
 

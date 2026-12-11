@@ -1,8 +1,8 @@
 # Reco on a Windows laptop
 
-This folder sets up and runs the whole Reco stack on one Windows 10 or 11 laptop: the login app, the Reco app, the Django backend and MySQL (from XAMPP). Everything uses the same `localhost` addresses and the same keys as the Mac, so nothing in the code or `.env` changes.
+This folder sets up and runs the whole Reco stack on one Windows 10 or 11 laptop: the login app, the Reco app, the Django backend, its django-q worker for background tasks, and MySQL (from XAMPP). Everything uses the same `localhost` addresses and the same keys as the Mac, so nothing in the code or `.env` changes.
 
-For the person giving the demo, see [DEMO-DAY.md](DEMO-DAY.md).
+For the person giving the demo, see [DEMO-DAY.md](DEMO-DAY.md). For whoever supports them on the day, see [DEMO-DAY-SUPPORT.md](DEMO-DAY-SUPPORT.md).
 
 ## What you need
 
@@ -76,6 +76,7 @@ Run these from a terminal in the `windows-setup` folder:
 - A download keeps failing its checksum: `1-Setup-Reco.bat -NoHashCheck`.
 - Start the databases over from the bundle: `1-Setup-Reco.bat -ReimportDatabases`.
 - A port is in use: Start Reco names the program holding it. Close that program (for example, a MySQL service in `services.msc`).
+- Background tasks don't run: Start Reco warns if the django-q worker didn't start, and Reco still works without it. The worker's log is `worker.errors.log` in the logs folder. Its tasks show in the Django admin (`http://localhost:8000/admin/`, under Django Q).
 - Anything else: the logs folder has the full output of every step and app.
 
 ## How it differs from the Mac

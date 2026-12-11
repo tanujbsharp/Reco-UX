@@ -1,5 +1,6 @@
 <#
-  Stops everything Start Reco started: the backend, the login app, the Reco app and MySQL.
+  Stops everything Start Reco started: the backend, the django-q worker, the login app,
+  the Reco app and MySQL.
   Run it with Stop-Reco.bat (or the "Stop Reco" desktop shortcut).
 #>
 
@@ -8,7 +9,7 @@
 try {
     Write-Title 'Stopping Reco'
     Stop-RecoApps
-    Write-Ok 'Backend, login app and Reco app stopped'
+    Write-Ok 'Backend, background worker, login app and Reco app stopped'
     if (Test-Path -LiteralPath $MysqlExe) {
         Stop-Mysql
         Write-Ok 'MySQL stopped'
