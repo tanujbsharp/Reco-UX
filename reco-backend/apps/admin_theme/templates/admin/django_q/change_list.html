@@ -1,0 +1,17 @@
+{% extends "admin/change_list.html" %}
+{% load reco_admin %}
+
+{% block content_title %}
+  <h1>{{ cl.opts.verbose_name_plural|capfirst }}</h1>
+  {% django_q_nav cl.opts.model_name %}
+{% endblock %}
+
+{% block result_list %}
+  {% if cl.result_count %}
+    {{ block.super }}
+  {% else %}
+    <div class="dq-empty">
+      {% if cl.full_result_count %}No tasks match this search or filter.{% else %}{% django_q_empty_text cl.opts.model_name %}{% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

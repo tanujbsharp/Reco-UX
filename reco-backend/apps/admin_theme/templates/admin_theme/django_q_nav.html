@@ -1,0 +1,8 @@
+<nav class="dq-tabs" aria-label="Task queue">
+  {% for tab in tabs %}
+    <a href="{{ tab.url }}" class="dq-tab dq-tab--{{ tab.name }}{% if tab.active %} is-active{% endif %}"{% if tab.active %} aria-current="page"{% endif %}>
+      {{ tab.label }}<span class="dq-tab__count{% if tab.count %} has-items{% endif %}">{{ tab.count }}</span>
+    </a>
+  {% endfor %}
+</nav>
+{% if intro %}<p class="dq-intro">{{ intro }}</p>{% endif %}

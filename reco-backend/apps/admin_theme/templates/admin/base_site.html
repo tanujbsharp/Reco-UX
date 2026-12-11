@@ -1,0 +1,19 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{# Always light: no dark-mode stylesheet or theme switcher. #}
+{% block dark-mode-vars %}{% endblock %}
+
+{# Loaded after the admin's own stylesheets, including the per-page ones, so it wins. #}
+{% block responsive %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'admin_theme/reco-admin.css' %}">
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}"><span class="reco-dot" aria-hidden="true"></span>{{ site_header|default:_('Django administration') }}</a></div>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

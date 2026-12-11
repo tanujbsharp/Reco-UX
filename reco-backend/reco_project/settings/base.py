@@ -24,6 +24,7 @@ def env(key, default=''):
 
 # Application definition
 INSTALLED_APPS = [
+    'apps.admin_theme',  # before django.contrib.admin, so its admin templates win
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
