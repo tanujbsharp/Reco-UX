@@ -28,3 +28,12 @@ lenovo_products/
 
 # Nested git
 Reco-Frontend/.git/
+
+# Windows demo kit: the private bundle holds API keys and database copies
+windows-setup/private/
+Reco-ThinkPad-Private*.zip
+
+# Local caches and lock files
+reco-login/.angular/
+.venv/
+~$*

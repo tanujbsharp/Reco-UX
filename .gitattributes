@@ -1,0 +1,4 @@
+# Check every file out exactly as committed, with no line-ending conversion,
+# so a Windows checkout behaves like the Mac one. The Windows kit's .bat and
+# .ps1 files are committed with Windows (CRLF) line endings for that reason.
+* -text
