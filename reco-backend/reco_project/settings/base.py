@@ -150,6 +150,11 @@ AWS_ACCESS_KEY_ID = env('AWS_ACCESS_KEY_ID', '')
 AWS_SECRET_ACCESS_KEY = env('AWS_SECRET_ACCESS_KEY', '')
 BEDROCK_MODEL_ID = env('BEDROCK_MODEL_ID', 'anthropic.claude-sonnet-4-20250514')
 
+# ── Anthropic API (used instead of Bedrock when ANTHROPIC_API_KEY is set) ──
+ANTHROPIC_API_KEY = env('ANTHROPIC_API_KEY', '')
+ANTHROPIC_MODEL = env('ANTHROPIC_MODEL', 'claude-opus-5-5')
+ANTHROPIC_EFFORT = env('ANTHROPIC_EFFORT', '')  # low|medium|high|xhigh|max; blank = model default
+
 # ── S3 ──
 AWS_S3_BUCKET = env('AWS_S3_BUCKET', 'bsharp-reco-media')
 

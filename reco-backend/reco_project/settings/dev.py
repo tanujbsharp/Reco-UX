@@ -11,7 +11,7 @@ ALLOWED_HOSTS = ['localhost', '127.0.0.1']
 
 DATABASES = {
     'default': {  # Reco DB (Reco's own tables)
-        'ENGINE': 'django.db.backends.mysql',
+        'ENGINE': 'reco_project.db_backends.mariadb104',
         'NAME': env('RECO_DB_NAME', 'reco_db'),
         'USER': env('RECO_DB_USER', 'root'),
         'PASSWORD': env('RECO_DB_PASSWORD', ''),
@@ -19,7 +19,7 @@ DATABASES = {
         'PORT': env('RECO_DB_PORT', '3306'),
     },
     'converse': {  # Converse DB (existing celebrate database)
-        'ENGINE': 'django.db.backends.mysql',
+        'ENGINE': 'reco_project.db_backends.mariadb104',
         'NAME': env('CONVERSE_DB_NAME', 'celebrate'),
         'USER': env('CONVERSE_DB_USER', 'root'),
         'PASSWORD': env('CONVERSE_DB_PASSWORD', ''),
