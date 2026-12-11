@@ -1,7 +1,11 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --font-size: 16px;
+  /* Base size for everything sized in rem (nearly all of the app). Full size (16px)
+     in browser windows of at least 1440x768, such as a MacBook's. In smaller
+     windows, like a 1080p laptop at 150% scaling (about 1280x600), the whole app
+     shrinks evenly so each screen still fits, down to a 12px floor. */
+  --font-size: clamp(12px, min(100vw / 90, 100vh / 48), 16px);
   --background: #ffffff;
   --foreground: oklch(0.145 0 0);
   --card: #ffffff;
